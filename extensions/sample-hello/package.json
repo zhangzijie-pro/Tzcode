@@ -1,0 +1,10 @@
+{
+  "id": "sample-hello",
+  "name": "Sample Hello",
+  "version": "0.1.0",
+  "description": "Demo Tzcode extension that contributes a command",
+  "main": "main.js",
+  "contributes": {
+    "commands": [{ "id": "sample.hello", "title": "Say Hello" }]
+  }
+}

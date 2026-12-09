@@ -1,0 +1,9 @@
+pub mod fs_ops;
+pub mod git_ops;
+pub mod search;
+pub mod terminal;
+pub mod ai;
+pub mod agents;
+pub mod extensions;
+pub mod settings;
+pub mod remote;

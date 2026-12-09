@@ -1,107 +1,78 @@
-// Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use tauri::api::dialog::message;
-use tauri::{ generate_handler, WindowEvent};
+mod commands;
+mod services;
 
-mod page;
-mod tests;
-mod init;
-mod extension;
-mod splashscreen;
-
-use std::process::Command;
-use tauri::Manager;
-use std::sync::Arc;
-use std::sync::Mutex;
-use splashscreen::close_init;
-use page::{file::*, read_resource_dir};
-use page::terimal::{pwd_tauri,whoami_tauri,run_command};
-use extension::*;
-use page::new_window::*;
-use init::user::check_user_active;
-use init::init_file::write_ini;
-use extension::run_plugin;
+use commands::terminal::TerminalState;
 
 fn main() {
-  read_resource_dir();
-  let context = tauri::generate_context!("./tauri.conf.json");
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_shell::init())
+        .manage(TerminalState::default())
+        .invoke_handler(tauri::generate_handler![
+            // fs
+            commands::fs_ops::open_folder_dialog,
+            commands::fs_ops::read_dir_tree,
+            commands::fs_ops::read_text_file,
+            commands::fs_ops::write_text_file,
+            commands::fs_ops::create_file,
+            commands::fs_ops::create_directory,
+            commands::fs_ops::delete_path,
+            commands::fs_ops::rename_path,
+            commands::fs_ops::detect_file_language,
+            commands::fs_ops::list_editor_languages,
+            // git
+            commands::git_ops::git_status,
+            commands::git_ops::git_diff_file,
+            commands::git_ops::git_log,
+            commands::git_ops::git_commit,
+            commands::git_ops::git_branches,
+            commands::git_ops::git_checkout,
+            commands::git_ops::git_stage,
+            commands::git_ops::git_unstage,
+            commands::git_ops::git_stage_all,
+            commands::git_ops::git_file_at_head,
+            commands::git_ops::git_file_at_index,
+            // search
+            commands::search::search_workspace,
+            commands::search::find_files_by_name,
+            // terminal
+            commands::terminal::terminal_create,
+            commands::terminal::terminal_write,
+            commands::terminal::terminal_resize,
+            commands::terminal::terminal_close,
+            // ai
+            commands::ai::list_ai_providers,
+            commands::ai::set_provider_api_key,
+            commands::ai::has_provider_api_key,
+            commands::ai::clear_provider_api_key,
+            commands::ai::ai_chat_stream,
+            // agents
+            commands::agents::load_agents,
+            commands::agents::save_agents,
+            commands::agents::parse_agent_edits,
+            commands::agents::apply_edit,
+            commands::agents::read_for_diff,
+            commands::agents::load_chat_store,
+            commands::agents::save_chat_store,
+            commands::agents::create_chat_session,
+            commands::agents::run_cli_agent,
+            commands::agents::list_agent_backend_kinds,
 
-  let response = check_user_active().is_ok();
-
-  if !response{
-    #[cfg(target_os="windows")]
-    Command::new("../tiks_command/target/release/tiks.exe").status().expect("Failed run");
-    #[cfg(not(windows))]
-    Command::new("../tiks_command/target/release/tiks").status().expect("Failed run");
-  }
-
-  let python_server = Command::new("python")
-  .arg("../py/server.py")
-  .spawn()
-  .expect("Failed to start Python server");
-
-  let python_server = Arc::new(Mutex::new(python_server));
-  
-  tauri::Builder::default()
-    .setup({
-      move |app| {
-        let main_window = app.get_window("main").unwrap();
-
-        // 添加更新检查逻辑
-        let main_window_clone = main_window.clone();
-        let main_window_clone_2 = main_window_clone.clone();
-
-        let app_handle = app.handle().clone();
-
-        let app_handle_2 = app_handle.clone();
-
-        tauri::async_runtime::spawn(async move {
-          match app_handle.updater().check().await {
-            Ok(update) => {
-              if update.is_update_available() {
-                message(Some(&main_window_clone), "Update Available", "A new version is available. It will be installed when you restart the application.");
-                update.download_and_install().await.unwrap();
-              }
-            },
-            Err(e) => {
-              eprintln!("Failed to check for updates: {}", e);
-            }
-          }
-        });
-
-
-        main_window.on_window_event({
-          move |event| {
-            let app_handle = app_handle_2.clone();
-            if let WindowEvent::CloseRequested { api, .. } = event {
-              let mut server = python_server.lock().unwrap();
-              server.kill().expect("Failed to kill Python server");
-              api.prevent_close();
-
-              // 提示用户是否要更新并关闭应用
-              tauri::api::dialog::ask(
-                Some(&main_window_clone_2),
-                "Confirm Exit",
-                "Do you want to update and close the application?",
-                move |response| {
-                  if response {
-                    tauri::async_runtime::spawn(async move {
-                      app_handle.updater().should_install(|_current, _latest| true);
-                    });
-                  } else {
-                    // 仅关闭应用而不更新
-                    app_handle.exit(0);
-                  }
-                },
-              );
-            }
-          }
-        });
-        Ok(())
-      }
-    })
-    .invoke_handler(generate_handler![run_plugin,write_ini,open_setting,open_new_window,read_directory, read_file, whoami_tauri,pwd_tauri,run_command,close_init,open_workspace,read_workspace_config,write_workspace_config,get_file_language,write_file,get_all_file,get_files_with_pattern,find_file,create_dir,create_file])
-    .run(context)
-    .expect("error while running tauri application");
+            // extensions / remote
+            commands::extensions::list_extensions,
+            commands::extensions::get_extensions_dir,
+            commands::extensions::load_remote_targets,
+            commands::extensions::save_remote_targets,
+            commands::extensions::test_ssh_remote,
+            commands::extensions::ensure_sample_extension,
+            // settings
+            commands::settings::load_settings,
+            commands::settings::save_settings,
+            commands::settings::list_themes,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Tzcode");
 }
